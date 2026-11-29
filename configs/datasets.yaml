@@ -1,0 +1,80 @@
+# Dataset specs. Verify each hf_path / hf_config / label map in Phase 1 before relying on it
+# (Hugging Face IDs occasionally move). `label_map` maps the raw label value to a label word.
+# Raw labels mapped to null are dropped. `labels` order = class index order used everywhere.
+
+sst2:
+  source: hf
+  hf_path: stanfordnlp/sst2
+  hf_config: null
+  text_field: sentence
+  label_field: label
+  train_split: train
+  test_split: validation        # GLUE test labels are hidden -> use validation as our test
+  labels: [negative, positive]
+  label_map: {0: negative, 1: positive}
+  instruction: "Recognize the sentiment of the sentence."
+  max_words: 128
+
+imdb:
+  source: hf
+  hf_path: stanfordnlp/imdb
+  hf_config: null
+  text_field: text
+  label_field: label
+  train_split: train
+  test_split: test
+  labels: [negative, positive]
+  label_map: {0: negative, 1: positive}
+  instruction: "Recognize the sentiment of the movie review."
+  max_words: 256                 # long reviews: truncate to a fixed budget (documented)
+
+amazon:
+  # English Amazon reviews with 1-5 stars (stored 0-4). Mapping: 1-2 -> negative, 3 -> neutral, 4-5 -> positive.
+  source: hf
+  hf_path: SetFit/amazon_reviews_multi_en
+  hf_config: null
+  text_field: text
+  label_field: label
+  train_split: train
+  test_split: test
+  labels: [negative, neutral, positive]
+  label_map: {0: negative, 1: negative, 2: neutral, 3: positive, 4: positive}
+  instruction: "Recognize the sentiment of the product review."
+  max_words: 160
+
+tweet_emotion:
+  # Paper's TwEmo (TweetEval emotion): subtle classes, largest Feedback-ICL gains.
+  source: hf
+  hf_path: cardiffnlp/tweet_eval
+  hf_config: emotion
+  text_field: text
+  label_field: label
+  train_split: train
+  test_split: test
+  labels: [anger, joy, optimism, sadness]
+  label_map: {0: anger, 1: joy, 2: optimism, 3: sadness}
+  instruction: "Recognize the emotion of the sentence."
+  max_words: 64
+
+poem:
+  # Paper's Poem dataset. no_impact is verbalised as "neutral".
+  source: hf
+  hf_path: google-research-datasets/poem_sentiment
+  hf_config: null
+  text_field: verse_text
+  label_field: label
+  train_split: train
+  test_split: test
+  labels: [negative, positive, neutral, mixed]
+  label_map: {0: negative, 1: positive, 2: neutral, 3: mixed}
+  instruction: "Recognize the sentiment of the sentence."
+  max_words: 64
+
+toy:
+  # Synthetic offline dataset for smoke tests (no download). Not for reporting.
+  source: toy
+  labels: [negative, neutral, positive]
+  instruction: "Recognize the sentiment of the product review."
+  max_words: 64
+  toy_train_size: 900
+  toy_test_size: 300

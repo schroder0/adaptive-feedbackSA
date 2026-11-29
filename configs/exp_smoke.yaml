@@ -1,0 +1,55 @@
+# Offline smoke test: toy dataset + mock LLM + tfidf embeddings. Runs in seconds on CPU.
+name: smoke
+runs_dir: runs
+
+model:
+  backend: mock
+  model_name: mock-lexicon
+  batch_size: 16
+  cache_path: cache/smoke_cache.sqlite
+  price_input_per_m: 0.15
+  price_output_per_m: 0.60
+
+data:
+  pool_size: 120
+  val_size: 200
+  test_size: 300
+  test_seed: 1234
+
+icl:
+  k: 4
+  retriever: kmeans
+  embedder: tfidf
+  wrong_ratio: 0.5
+  feedback: fc1fa1
+  pool_demo_k: 4
+
+refine:
+  variants:
+    generic:         {mode: generic, demos: 0, show_initial: true}
+    pattern_demos:   {mode: pattern, demos: 2, show_initial: true}
+    pattern_nodemos: {mode: pattern, demos: 0, show_initial: true}
+    pattern_blind:   {mode: pattern, demos: 2, show_initial: false}
+  max_routes: 2
+  pattern_priority: {enabled: true, min_lift: 1.1, min_support: 5}
+
+tune:
+  call_budget: 1.30
+  tau_grid: {start: 0.40, stop: 0.995, step: 0.005}
+  calibrate: true
+
+conditions:
+  C0: {stage1: icl,   policy: none}
+  C1: {stage1: fbicl, policy: none}
+  C2: {stage1: fbicl, policy: always,     variant: generic}
+  C3: {stage1: fbicl, policy: confidence, variant: generic}
+  C4: {stage1: fbicl, policy: confidence, variant: pattern_demos, revert: true}
+  C5: {stage1: fbicl, policy: random,     variant: pattern_demos, revert: true, match: C4}
+  C6: {stage1: fbicl, policy: oracle,     variant: pattern_demos}
+  A_nodemos:  {stage1: fbicl, policy: confidence, variant: pattern_nodemos, revert: true}
+  A_blind:    {stage1: fbicl, policy: confidence, variant: pattern_blind,   revert: true}
+  A_norevert: {stage1: fbicl, policy: confidence, variant: pattern_demos,   revert: false}
+  A_learned:  {stage1: fbicl, policy: learned,    variant: pattern_demos,   revert: true}
+
+compare_to: C4
+seeds: [0, 1]

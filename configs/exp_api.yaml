@@ -1,0 +1,14 @@
+# Optional: API model for the dollar-cost comparison (OpenAI-compatible endpoint).
+# Fill prices from the provider's pricing page on the day you run. The model must return logprobs.
+base: exp_main.yaml
+name: api_cost_study
+model:
+  backend: openai_compat
+  model_name: gpt-4o-mini        # any chat model with logprobs; verify availability
+  base_url: null                  # e.g. http://localhost:8000/v1 for a vLLM server
+  api_key_env: OPENAI_API_KEY
+  batch_size: 1
+  cache_path: cache/api_cache.sqlite
+  price_input_per_m: null
+  price_output_per_m: null
+seeds: [0]

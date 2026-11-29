@@ -1,0 +1,6 @@
+# Phase 3 gate / quick pilot: same as main, 1 seed, 300 test reviews. Check C1 > C0 before full runs.
+base: exp_main.yaml
+name: pilot_llama31_8b
+data:
+  test_size: 300
+seeds: [0]

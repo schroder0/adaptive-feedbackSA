@@ -1,0 +1,68 @@
+# Main experiment. Every condition shares model, splits, decoding and demos; they differ only
+# in the component under test. Change `name` for each new run so results never overwrite.
+name: main_llama31_8b
+runs_dir: runs
+
+model:
+  backend: hf_local                       # hf_local | openai_compat | mock
+  model_name: meta-llama/Llama-3.1-8B-Instruct   # alt: Qwen/Qwen2.5-7B-Instruct
+  load_in_4bit: true
+  use_chat_template: true
+  scoring: first_token                    # first_token (paper) | full_sequence
+  max_input_tokens: 4096
+  batch_size: 8
+  cache_path: cache/llm_cache.sqlite
+  # price per 1M tokens for the dollar estimate; leave null for local models (tokens + latency reported)
+  price_input_per_m: null
+  price_output_per_m: null
+
+data:
+  pool_size: 300          # paper: 300 label-balanced candidates
+  val_size: 600
+  test_size: 2000         # paper caps test at 2,000
+  test_seed: 1234         # test subset is FIXED across seeds and conditions
+
+icl:
+  k: 4                    # paper default
+  retriever: kmeans       # random | bm25 | sbert | mmr | kmeans
+  embedder: sbert         # sbert | tfidf (tfidf = offline fallback)
+  sbert_model: sentence-transformers/paraphrase-mpnet-base-v2
+  wrong_ratio: 0.5        # k/2 from Pw, k/2 from Pc
+  feedback: fc1fa1        # wording from the paper's Table 13
+  pool_demo_k: 4          # demos used to obtain prior predictions on the pool
+
+refine:
+  # Refinement results are precomputed for every item for each variant, so every condition and
+  # every tau is an exact lookup. Accounting only counts calls the router would actually make.
+  variants:
+    generic:         {mode: generic, demos: 0, show_initial: true}
+    pattern_demos:   {mode: pattern, demos: 2, show_initial: true}
+    pattern_nodemos: {mode: pattern, demos: 0, show_initial: true}
+    pattern_blind:   {mode: pattern, demos: 2, show_initial: false}
+  max_routes: 2
+  pattern_priority:       # A4: keep a specialised route only if its pool error lift >= min_lift
+    enabled: true
+    min_lift: 1.1
+    min_support: 8
+
+tune:
+  call_budget: 1.30       # max mean LLM calls per review when choosing tau on validation
+  tau_grid: {start: 0.40, stop: 0.995, step: 0.005}
+  calibrate: true         # temperature scaling on validation
+
+conditions:
+  C0: {stage1: icl,   policy: none}
+  C1: {stage1: fbicl, policy: none}
+  C2: {stage1: fbicl, policy: always,     variant: generic}
+  C3: {stage1: fbicl, policy: confidence, variant: generic}
+  C4: {stage1: fbicl, policy: confidence, variant: pattern_demos, revert: true}
+  C5: {stage1: fbicl, policy: random,     variant: pattern_demos, revert: true, match: C4}
+  C6: {stage1: fbicl, policy: oracle,     variant: pattern_demos}
+  # ablations
+  A_nodemos:  {stage1: fbicl, policy: confidence, variant: pattern_nodemos, revert: true}
+  A_blind:    {stage1: fbicl, policy: confidence, variant: pattern_blind,   revert: true}
+  A_norevert: {stage1: fbicl, policy: confidence, variant: pattern_demos,   revert: false}
+  A_learned:  {stage1: fbicl, policy: learned,    variant: pattern_demos,   revert: true}
+
+compare_to: C4            # significance tests: C4 vs every other condition
+seeds: [0, 1, 2]

@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+runs/
+cache/
+data/splits/
+*.sqlite
+*.tmp
+.env
+.venv/
+venv/
+*.pyc
+.DS_Store
