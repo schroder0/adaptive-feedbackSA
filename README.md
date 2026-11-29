@@ -81,54 +81,162 @@ The full pipeline was verified end to end on a **synthetic dataset with an offli
 
 ![F1 per condition](docs/images/results_f1.png)
 
-> ⚠️ These numbers validate the **software**, not the method: the mock model is a lexicon program, not an LLM. Results on real data (SST-2, IMDb, Amazon, TweetEval, Poem) with Llama-3.1-8B are produced by the same pipeline (see [Running real experiments](#running-real-experiments)).
+> ⚠️ These numbers validate the **software**, not the method: the mock model is a lexicon program, not an LLM. Results on real data (SST-2, IMDb, Amazon, TweetEval, Poem) with Llama-3.1-8B are produced by the same pipeline (see [Train and test with a real LLM](#4-train-and-test-with-a-real-llm)).
 
 ---
 
-## Quick start (no GPU needed)
+## Running locally
 
-Requires **Python 3.10+**.
+There is no model training in the usual sense: the LLM's weights are never changed. "Training" here means building the prompt pool and fitting the temperature **T** and threshold **τ** on the validation split. "Testing" means scoring every condition on the held-out test split. You also get a unit-test suite for the code itself.
+
+| You want to… | Hardware | Config |
+|---|---|---|
+| Check the whole pipeline and UI work | Any laptop (CPU) | `configs/exp_smoke.yaml` (offline mock model, toy data) |
+| Real results with a local LLM | NVIDIA GPU (≥ 8 GB VRAM for 4-bit 8B) | `configs/exp_pilot.yaml`, `configs/exp_main.yaml` |
+| Real model on a Mac | Apple Silicon, ≥ 32 GB unified memory | your own `configs/exp_mac.yaml` ([see below](#macos-apple-silicon-without-4-bit)) |
+| Real results without a GPU | Internet + API key | `configs/exp_api.yaml` |
+
+### 1. Install
+
+Requires **Python 3.10 or newer** and `git`.
+
+**macOS / Linux (Terminal)**
+```bash
+git clone https://github.com/mrm2025011LK/adaptive-feedback-sa.git
+cd adaptive-feedback-sa
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -e ".[dev,demo]"             # mock model + tests + web UI
+# pip install -e ".[hf,dev,demo]"        # add this for real Hugging Face models
+```
 
 **Windows (PowerShell)**
 ```powershell
 git clone https://github.com/mrm2025011LK/adaptive-feedback-sa.git
 cd adaptive-feedback-sa
-python -m venv .venv
-.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-$env:PYTHONUTF8 = "1"
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1               # if blocked: Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+$env:PYTHONUTF8 = "1"                    # UTF-8 file I/O; set it in every new terminal
+python -m pip install --upgrade pip
 pip install -e ".[dev,demo]"
+# For an NVIDIA GPU, install CUDA PyTorch first, then the HF extras:
+# pip install torch --index-url https://download.pytorch.org/whl/cu121
+# pip install -e ".[hf,dev,demo]"
+```
+In Command Prompt (`cmd.exe`), activate with `.venv\Scripts\activate.bat` and use `set PYTHONUTF8=1`.
+
+Open a new terminal later? Activate the environment again (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`) before running any command below. Run every command from the repository root.
+
+### 2. Run the unit tests
+
+```bash
+pytest -q                 # 27 tests, about 10 s, no GPU or internet needed
 ```
 
-**macOS / Linux**
+### 3. Train and test offline (mock model, about 10 s on CPU)
+
+These commands are the same on macOS, Linux and Windows:
 ```bash
-git clone https://github.com/mrm2025011LK/adaptive-feedback-sa.git
-cd adaptive-feedback-sa
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,demo]"
+afsa all    --exp configs/exp_smoke.yaml --datasets toy --seeds 0    # splits → pool → stage 1 → patterns → refine → tune → evaluate
+afsa report --exp configs/exp_smoke.yaml                             # writes runs/smoke/report/summary.md
 ```
 
-**Then (any OS)**
+To run the stages one at a time (same order as `afsa all`):
 ```bash
-pytest -q                                                          # 27 tests, ~10 s
-afsa all --exp configs/exp_smoke.yaml --datasets toy --seeds 0    # full pipeline, mock model
-afsa report --exp configs/exp_smoke.yaml                          # summary table
-python demo/app.py --exp configs/exp_smoke.yaml --dataset toy --seed 0   # open http://127.0.0.1:7860
+afsa splits   --exp configs/exp_smoke.yaml --datasets toy --seeds 0
+afsa pool     --exp configs/exp_smoke.yaml --datasets toy --seeds 0
+afsa stage1   --exp configs/exp_smoke.yaml --datasets toy --seeds 0
+afsa patterns --exp configs/exp_smoke.yaml --datasets toy --seeds 0
+afsa refine   --exp configs/exp_smoke.yaml --datasets toy --seeds 0
+afsa tune     --exp configs/exp_smoke.yaml --datasets toy --seeds 0   # "training": fits T and τ on validation
+afsa evaluate --exp configs/exp_smoke.yaml --datasets toy --seeds 0   # "testing": all conditions on the test split
 ```
+Finished stages are skipped. Add `--force` to recompute one.
 
-## Running real experiments
+### 4. Train and test with a real LLM
 
-Real runs need a GPU (a free Colab T4 is enough for a 4-bit 8B model).
-
-1. Install the LLM extras: `pip install -e ".[hf,dev,demo]"`.
-2. Accept the licence for `meta-llama/Llama-3.1-8B-Instruct` on Hugging Face and run `huggingface-cli login`. Alternatively, set `model_name: Qwen/Qwen2.5-7B-Instruct` in `configs/exp_main.yaml`; it has no licence step.
-3. Run:
+**NVIDIA GPU (Linux or Windows), or Colab.** Install the `hf` extras (step 1). Then accept the licence for `meta-llama/Llama-3.1-8B-Instruct` on Hugging Face and log in. If you would rather skip the licence step, set `model_name: Qwen/Qwen2.5-7B-Instruct` in `configs/exp_main.yaml`.
 ```bash
-afsa all --exp configs/exp_pilot.yaml --datasets poem                  # quick pilot: is C1 > C0?
-afsa all --exp configs/exp_main.yaml  --datasets sst2 imdb amazon tweet_emotion poem --seeds 0 1 2
-afsa report --exp configs/exp_main.yaml                                # runs/<exp>/report/summary.md
+hf auth login                       # older huggingface_hub: huggingface-cli login
+afsa all --exp configs/exp_pilot.yaml --datasets poem                                              # quick pilot: is C1 > C0?
+afsa all --exp configs/exp_main.yaml  --datasets sst2 imdb amazon tweet_emotion poem --seeds 0 1 2   # full study
+afsa report --exp configs/exp_main.yaml                                                            # runs/main_llama31_8b/report/summary.md
 ```
 
 On Colab, open [`notebooks/colab_quickstart.ipynb`](notebooks/colab_quickstart.ipynb). It keeps `runs/` and `cache/` on Google Drive, so a disconnect loses nothing: every stage is resumable and every LLM call is cached.
+
+#### macOS (Apple Silicon) without 4-bit
+
+4-bit loading (`bitsandbytes`) needs an NVIDIA GPU, so on a Mac the model has to load in float16 on the Apple GPU (MPS). Create `configs/exp_mac.yaml`:
+```yaml
+base: exp_main.yaml
+name: mac_qwen25_7b
+model:
+  model_name: Qwen/Qwen2.5-7B-Instruct
+  load_in_4bit: false
+  batch_size: 2
+data:
+  test_size: 300
+seeds: [0]
+```
+Then run:
+```bash
+pip install -e ".[hf,dev,demo]"      # if bitsandbytes fails to install: pip install torch transformers accelerate datasets sentence-transformers
+afsa all --exp configs/exp_mac.yaml --datasets sst2
+afsa report --exp configs/exp_mac.yaml
+```
+A 7–8B model needs about 16 GB in float16, so use a Mac with at least 32 GB of memory. On a smaller Mac, try a smaller model such as `Qwen/Qwen2.5-1.5B-Instruct`. These runs are slow, so they suit checks rather than the full study.
+
+**Through an API (no GPU, any OS).** Edit `configs/exp_api.yaml`: set the model, which must return logprobs, its prices, and `base_url` if you use a self-hosted vLLM server. Then:
+```bash
+pip install -e ".[hf,api,dev,demo]"
+export OPENAI_API_KEY=sk-...            # Windows PowerShell: $env:OPENAI_API_KEY = "sk-..."
+afsa all --exp configs/exp_api.yaml --datasets sst2 --seeds 0
+afsa report --exp configs/exp_api.yaml
+```
+
+Outputs for every run go to `runs/<exp name>/<dataset>/seed<k>/`: metrics in `metrics.json`, figures in `figures/`. LLM responses are cached in `cache/*.sqlite`, so a re-run costs nothing.
+
+### 5. Interactive web UI for classifying reviews by hand
+
+The Gradio app loads the tuned τ and T from a **finished run**, so first run `afsa all` (or at least through `afsa tune`) for the same experiment, dataset and seed. Then:
+
+```bash
+# offline mock model (after step 3)
+python demo/app.py --exp configs/exp_smoke.yaml --dataset toy --seed 0
+
+# real model (after step 4), e.g. Amazon, seed 0
+python demo/app.py --exp configs/exp_main.yaml --dataset amazon --seed 0
+```
+Open **http://127.0.0.1:7860** in your browser. Type or paste a review and press **Classify** (or Enter). The app shows the final label, the number of LLM calls (1 or 2), the confidence against τ, label probabilities before and after refinement, the patterns it detected, and the exact prompts it sent. Press `Ctrl+C` in the terminal to stop it.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--exp` | `configs/exp_main.yaml` | Experiment config |
+| `--dataset` | `amazon` | Dataset whose run and label set to use |
+| `--seed` | `0` | Seed of the finished run |
+| `--condition` | `C4` | Routing policy to demo (`C3`, `C4`, `A_blind`, …) |
+| `--port` | `7860` | Port to serve on, e.g. `--port 8080` |
+| `--share` | off | Also create a temporary public `gradio.live` link |
+
+To classify a single review in the terminal without the UI (prints the full routing trace as JSON):
+```bash
+afsa classify --exp configs/exp_smoke.yaml --datasets toy --seeds 0 --text "Great! Another update that completely ruined the app."
+```
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `afsa: command not found` | Activate `.venv`, then run `pip install -e ".[dev,demo]"` again from the repo root |
+| `Activate.ps1 cannot be loaded` (Windows) | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then activate again |
+| `UnicodeDecodeError` / encoding errors (Windows) | `$env:PYTHONUTF8 = "1"` in the same terminal |
+| UI fails with `Couldn't start the app … startup-events failed (code 504)` | An HTTP proxy is intercepting localhost. macOS/Linux: `export NO_PROXY=localhost,127.0.0.1`. PowerShell: `$env:NO_PROXY = "localhost,127.0.0.1"` |
+| `Port 7860 is in use` | Add `--port 7861` |
+| UI or `classify` errors with a missing file | That run is unfinished: run `afsa all` with the same `--exp`/dataset/seed first |
+| `bitsandbytes` / CUDA errors on a Mac | Use `load_in_4bit: false` ([macOS section](#macos-apple-silicon-without-4-bit)) |
+| Hugging Face `401` / gated repo | Accept the model licence on its HF page, then `hf auth login` |
 
 ## Pipeline
 
